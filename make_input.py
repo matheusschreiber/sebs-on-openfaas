@@ -3,10 +3,13 @@
 
 Mirrors Benchmark.prepare_input() in sebs/benchmark.py (SeBS 1.2.x): one benchmarks bucket, with
 prefixes '<benchmark>-<i>-input' / '<benchmark>-<i>-output'.
-"""
-import argparse, importlib.util, json, os
+"""  # noqa: EXE001
+import argparse
+import importlib.util
+import json
+import os
 
-import minio
+import minio  # type: ignore
 
 ap = argparse.ArgumentParser()
 ap.add_argument("benchmark_dir", help=".../benchmarks/200.multimedia/210.thumbnailer")
@@ -27,17 +30,17 @@ bucket_counts = mod.buckets_count() if hasattr(mod, "buckets_count") else (0, 0)
 uses_object = any(bucket_counts)
 uses_nosql = hasattr(mod, "allocate_nosql")
 if uses_object and uses_nosql:
-    raise SystemExit("%s requires both object and NoSQL storage; this script supports one storage type at a time." % name)
+    raise SystemExit(f"{name} requires both object and NoSQL storage; this script supports one storage type at a time.")
 if uses_object and not (a.endpoint and a.access_key and a.secret_key):
-    raise SystemExit("%s requires --endpoint, --access-key, and --secret-key." % name)
+    raise SystemExit(f"{name} requires --endpoint, --access-key, and --secret-key.")
 if uses_nosql and not a.nosql_endpoint:
-    raise SystemExit("%s requires --nosql-endpoint." % name)
+    raise SystemExit(f"{name} requires --nosql-endpoint.")
 
 in_prefixes, out_prefixes, upload, bucket = [], [], None, None
 if uses_object:
     n_in, n_out = bucket_counts
-    in_prefixes = ["%s-%d-input" % (name, i) for i in range(n_in)]
-    out_prefixes = ["%s-%d-output" % (name, i) for i in range(n_out)]
+    in_prefixes = ["%s-%d-input" % (name, i) for i in range(n_in)]  # noqa: UP031
+    out_prefixes = ["%s-%d-output" % (name, i) for i in range(n_out)]  # noqa: UP031
     client = minio.Minio(a.endpoint, access_key=a.access_key, secret_key=a.secret_key, secure=False)
     bucket = a.bucket
     if not client.bucket_exists(bucket):
@@ -48,7 +51,7 @@ if uses_object:
 
 nosql_upload = None
 if uses_nosql:
-    import boto3
+    import boto3  # type: ignore
 
     nosql_client = boto3.resource(
         "dynamodb",
@@ -85,5 +88,5 @@ if uses_nosql:
         nosql_tables[table_name].put_item(Item=item)
 
 cfg = mod.generate_input(a.data_dir, a.size, bucket, in_prefixes, out_prefixes, upload, nosql_upload)
-json.dump(cfg, open(a.out, "w"), indent=2)
+json.dump(cfg, open(a.out, "w"), indent=2)  # noqa: SIM115
 print("wrote", a.out, json.dumps(cfg)[:200])

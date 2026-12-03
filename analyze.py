@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""Summarise results.jsonl and draw plots (latency box plot, ECDF, time breakdown)."""
-import argparse, json, os
+"""Summarise results.jsonl and draw plots (latency box plot, ECDF, time breakdown)."""  # noqa: EXE001
+import argparse
+import json
+import os
 
 import matplotlib
+
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import pandas as pd
@@ -15,7 +18,7 @@ ap.add_argument("--python-compiler", default="",
 a = ap.parse_args()
 os.makedirs(a.outdir, exist_ok=True)
 
-rows = [json.loads(l) for p in a.results for l in open(p) if l.strip()]
+rows = [json.loads(l) for p in a.results for l in open(p) if l.strip()]  # noqa: SIM115
 df = pd.json_normalize(rows, sep="_")
 ok = df[(df.http_status == 200) & (~df.warmup)].copy()
 ok["group"] = ok["benchmark"] + " " + ok["mode"] + " " + ok["is_cold"].map({True: "cold", False: "warm"})
@@ -36,7 +39,7 @@ if a.python_compiler:
 labels = {}
 for _, row in ok.drop_duplicates("group").iterrows():
     status = "cold" if row["is_cold"] else "warm"
-    label = "Mode: %s\nObserved: %s" % (row["mode"], status)
+    label = "Mode: {}\nObserved: {}".format(row["mode"], status)
     if len(benchmarks) > 1:
         label = row["benchmark"] + "\n" + label
     labels[row["group"]] = label

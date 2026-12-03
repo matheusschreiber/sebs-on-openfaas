@@ -4,13 +4,6 @@ provider:
   gateway: "http://127.0.0.1:8080"
 functions:
 
-  sebs-503-graph-bfs-cpython:
-    lang: python3-http-flex
-    handler: ./sebs-503-graph-bfs
-    image: matheusschreiber/sebs-503-graph-bfs-cpython:latest
-    limits: { memory: 256Mi }
-    environment: { read_timeout: 60s, write_timeout: 60s, exec_timeout: 60s }
-
   sebs-503-graph-bfs-pypy-jit:
     lang: python3-http-flex
     handler: ./sebs-503-graph-bfs

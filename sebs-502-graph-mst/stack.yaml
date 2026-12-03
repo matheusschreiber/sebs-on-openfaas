@@ -4,13 +4,6 @@ provider:
   gateway: "http://127.0.0.1:8080"
 functions:
 
-  sebs-502-graph-mst-cpython:
-    lang: python3-http-flex
-    handler: ./sebs-502-graph-mst
-    image: matheusschreiber/sebs-502-graph-mst-cpython:latest
-    limits: { memory: 256Mi }
-    environment: { read_timeout: 60s, write_timeout: 60s, exec_timeout: 60s }
-
   sebs-502-graph-mst-pypy-jit:
     lang: python3-http-flex
     handler: ./sebs-502-graph-mst

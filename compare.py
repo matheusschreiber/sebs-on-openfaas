@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""Compare several benchmark runs (e.g. CPython vs PyPy) and draw comparison plots."""
-import argparse, json, os
+"""Compare several benchmark runs and draw comparison plots."""  # noqa: EXE001
+import argparse
+import json
+import os
 
 import matplotlib
+
 matplotlib.use("Agg")
 import matplotlib.patches as mpatches
 import matplotlib.pyplot as plt
@@ -18,7 +21,7 @@ os.makedirs(a.outdir, exist_ok=True)
 
 frames = []
 for label, path in a.run:
-    rows = [json.loads(l) for l in open(path) if l.strip()]
+    rows = [json.loads(l) for l in open(path) if l.strip()]  # noqa: SIM115
     frame = pd.json_normalize(rows, sep="_")
     frame["variant"] = label
     frames.append(frame)
@@ -59,7 +62,7 @@ def grouped_box(column, ylabel, title, fname):
         bp = ax.boxplot(values, positions=positions, widths=width * 0.85, patch_artist=True)
         for box in bp["boxes"]:
             box.set_facecolor(colors[vi % len(colors)]); box.set_alpha(0.6)
-    ax.set_xticks(range(len(modes))); ax.set_xticklabels(["Mode: %s" % m for m in modes])
+    ax.set_xticks(range(len(modes))); ax.set_xticklabels([f"Mode: {m}" for m in modes])
     ax.set_ylabel(ylabel); ax.set_yscale("log")
     ax.legend(handles=[mpatches.Patch(color=colors[vi % len(colors)], alpha=0.6, label=v)
                        for vi, v in enumerate(variants)], fontsize=8)
@@ -80,10 +83,10 @@ for ax, mode in zip(axes, modes):
         if len(v):
             ax.step(v, [(i + 1) / len(v) for i in range(len(v))], where="post",
                     label=variant, color=colors[vi % len(colors)])
-    ax.set_title("Mode: %s" % mode, fontsize=9)
+    ax.set_title(f"Mode: {mode}", fontsize=9)
     ax.set_xlabel("client latency [ms]"); ax.set_xscale("log"); ax.legend(fontsize=7)
     ax.xaxis.set_major_locator(mticker.LogLocator(base=10, subs=(1.0, 2.0, 5.0)))
-    ax.xaxis.set_major_formatter(mticker.FuncFormatter(lambda x, _: "%g" % x))
+    ax.xaxis.set_major_formatter(mticker.FuncFormatter(lambda x, _: f"{x:g}"))
     ax.xaxis.set_minor_formatter(mticker.NullFormatter())
 axes[0].set_ylabel("fraction of requests")
 fig.suptitle("Client latency ECDF comparison\n" + benchmark_title)
@@ -122,7 +125,6 @@ for mode in modes:
 
 ax.set_xticks(x)
 label_map = {
-    "CPython": "CPython",
     "PyPy (JIT)": "JIT",
     "PyPy (no JIT)": "no-JIT",
 }

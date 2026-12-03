@@ -10,4 +10,9 @@ set +a
 : "${SEBS_DIR:?Set SEBS_DIR in .env}"
 SEBS="$SEBS_DIR"
 cd "$SEBS"
+
+PYTHON_VENV_DIR="$SEBS/python-venv/"
+source "$PYTHON_VENV_DIR/bin/activate"
+
+
 python3 -m sebs.cli storage stop all storage.json

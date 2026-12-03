@@ -163,7 +163,7 @@ esac
 # CREATING INPUT
 
 python3 make_input.py "$SEBS/benchmarks/$BENCHMARK_DIR" \
-    --data-dir $SEBS/benchmarks-data/$BENCHMARK_DIR \
+    --data-dir "$SEBS/benchmarks-data/$BENCHMARK_DIR" \
     "${INPUT_ARGS[@]}"
 
 mv input.json "$OUTPUT_DIR/input.json"
@@ -205,6 +205,9 @@ rm -f "$OUTPUT_DIR/results.jsonl" && touch "$OUTPUT_DIR/results.jsonl"
 python3 run.py "${B[@]}" --mode warm  -n 200 --stack "$STACK_FILE" --input "$OUTPUT_DIR/input.json" --out "$OUTPUT_DIR/results.jsonl"
 python3 run.py "${B[@]}" --mode cold  -n 50  --stack "$STACK_FILE" --input "$OUTPUT_DIR/input.json" --out "$OUTPUT_DIR/results.jsonl"
 python3 run.py "${B[@]}" --mode burst -n 20  --stack "$STACK_FILE" --input "$OUTPUT_DIR/input.json" --rounds 10 --out "$OUTPUT_DIR/results.jsonl"
+# python3 run.py "${B[@]}" --mode warm  -n 5000 --stack "$STACK_FILE" --input "$OUTPUT_DIR/input.json" --out "$OUTPUT_DIR/results.jsonl"
+# python3 run.py "${B[@]}" --mode cold  -n 1000 --stack "$STACK_FILE" --input "$OUTPUT_DIR/input.json" --out "$OUTPUT_DIR/results.jsonl"
+# python3 run.py "${B[@]}" --mode burst -n 400  --stack "$STACK_FILE" --input "$OUTPUT_DIR/input.json" --rounds 10 --out "$OUTPUT_DIR/results.jsonl"
 
 # PLOTING RESULTS
 
@@ -213,7 +216,7 @@ IMAGE_TAG="$DOCKERHUB_USERNAME/$FUNCTION:latest"
 PYTHON_VV="$(docker run --rm "$IMAGE_TAG" python3 -VV 2>/dev/null || true)"
 PYTHON_FPROCESS="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$IMAGE_TAG" 2>/dev/null | grep '^fprocess=' || true)"
 PYTHON_COMPILER="$(PYTHON_VV="$PYTHON_VV" PYTHON_FPROCESS="$PYTHON_FPROCESS" python3 - <<'PY'
-import os, re
+import os, re, sys
 
 vv = os.environ.get("PYTHON_VV", "")
 fprocess = os.environ.get("PYTHON_FPROCESS", "")
@@ -221,12 +224,10 @@ pypy = re.search(r"PyPy \S+", vv)
 cpython = re.search(r"Python \S+", vv)
 if pypy:
     label = pypy.group(0) + (" (%s)" % cpython.group(0) if cpython else "")
-elif cpython:
-    label = "C" + cpython.group(0)
+    label += " [JIT off]" if "--jit off" in fprocess else " [JIT on]"
 else:
-    label = ""
-if "--jit off" in fprocess:
-    label = (label + " [JIT off]").strip()
+    print("WARNING: function image is not PyPy: %r" % vv.strip(), file=sys.stderr)
+    label = "NOT PyPy"
 print(label)
 PY
 )"
