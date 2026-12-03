@@ -66,15 +66,20 @@ run_comparison() {
     fi
 
     local base_handler="$SCRIPT_DIR/base_handler.py"
-    if [[ ! -f "$base_handler" ]]; then
-        printf 'ERROR: shared OpenFaaS handler not found: %s\n' "$base_handler" >&2
-        exit 1
-    fi
+    local base_jit_trace="$SCRIPT_DIR/base_jit_trace.py"
+    local f
+    for f in "$base_handler" "$base_jit_trace"; do
+        if [[ ! -f "$f" ]]; then
+            printf 'ERROR: shared OpenFaaS wrapper file not found: %s\n' "$f" >&2
+            exit 1
+        fi
+    done
 
     # Stage the build context, in this order (later steps override earlier ones):
     #   1. static resources shipped with the SeBS benchmark (what its init.sh copies)
     #   2. OpenFaaS-specific files from sebs-<id>/ (requirements.txt, ffmpeg binary, ...)
     #   3. the shared wrapper base_handler.py as handler.py (the module the template imports)
+    #      and its JIT instrumentation base_jit_trace.py as jit_trace.py
     #   4. the unmodified SeBS function.py and the storage/nosql wrappers it imports
     local stage_root="$SCRIPT_DIR/.staging"
     local stage_dir="$stage_root/sebs-${benchmark_id}"
@@ -101,6 +106,7 @@ run_comparison() {
     cp -a "$handler_dir/." "$stage_dir/"
     find "$stage_dir" -name __pycache__ -type d -prune -exec rm -rf {} +
     cp "$base_handler" "$stage_dir/handler.py"
+    cp "$base_jit_trace" "$stage_dir/jit_trace.py"
     cp "$function_py" "$stage_dir/function.py"
 
     # Shared SeBS storage wrappers, added only when function.py imports them
@@ -171,6 +177,13 @@ PY
         --run "PyPy (JIT)" "$SCRIPT_DIR/input-output/io-${prefix}-pypy-jit/results.jsonl" \
         --run "PyPy (no JIT)" "$SCRIPT_DIR/input-output/io-${prefix}-pypy-nojit/results.jsonl" \
         --outdir "$SCRIPT_DIR/input-output/comparison-${benchmark_id}"
+
+    if [[ "${JIT_STUDY:-1}" != "0" ]]; then
+        bash "$SCRIPT_DIR/run_jit_study.sh" \
+            --prefix "${prefix}" \
+            --benchmark "${benchmark_name}" \
+            --input "$SCRIPT_DIR/input-output/io-${prefix}-pypy-jit/input.json"
+    fi
 }
 
 if [[ $# -ne 1 ]]; then

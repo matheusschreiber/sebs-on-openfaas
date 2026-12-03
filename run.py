@@ -5,8 +5,11 @@ Modes (loosely modelled on the SeBS perf-cost experiment):
   warm   1 discarded warm-up call, then N sequential calls
   cold   N times: redeploy the function (new container), wait until ready, then 1 call
   burst  R rounds of N concurrent calls
+  jit    JIT study: redeploy (fresh container, with --deploy-env such as SEBS_JIT_TRACE=light),
+         then N sequential calls, all recorded (iteration 0 = first call of the process);
+         with --jit-dump, finally fetch the process's JIT state and PYPYLOG file
 """
-import argparse, importlib.util, json, subprocess, time, uuid
+import argparse, base64, gzip, importlib.util, json, subprocess, time, uuid
 from concurrent.futures import ThreadPoolExecutor
 import requests
 import shlex
@@ -39,10 +42,63 @@ def invoke(url, payload, timeout):
         "is_cold": body.get("is_cold"), "container_id": body.get("container_id"),
         "request_id": body.get("request_id"),
         "measurement": result.get("measurement", {}),
+        "jit": body.get("jit"),       # per-call JIT data, only when SEBS_JIT_TRACE is set
         "_output": result,            # removed before writing unless --keep-output
         "_raw": raw,                  # removed before writing
     }
     
+JIT_DUMP_KEY = "__sebs_jit_dump__"        # must match jit_trace.DUMP_KEY in the function
+
+
+def _dump_call(url, request, timeout):
+    """One dump request; returns (jit_dump payload, None) or (None, error message)."""
+    rec = invoke(url, {JIT_DUMP_KEY: request}, timeout)
+    try:
+        body = json.loads(rec["_raw"]) if rec["_raw"] else {}
+    except ValueError:
+        body = {}
+    if rec["http_status"] == 200 and isinstance(body, dict) and "jit_dump" in body:
+        return body, None
+    if not rec["_raw"] and rec["http_status"] in (500, 502, 503):
+        return None, ("HTTP %s with an empty body: the function process died (most likely "
+                      "OOM-killed, see `faas-cli logs` and `journalctl -k | grep -i oom` in the VM)"
+                      % rec["http_status"])
+    detail = body.get("error") if isinstance(body, dict) and body.get("error") else rec["error"]
+    return None, "HTTP %s %s" % (rec["http_status"], detail)
+
+
+def fetch_jit_dump(url, timeout, chunk_size=8 << 20):
+    """Fetch the function's JIT dump: metadata first, then the PYPYLOG file in chunks
+    (so the function never holds the whole log in memory). Returns (dump, error)."""
+    body, err = _dump_call(url, True, timeout)
+    if err:
+        return None, err
+    dump = body["jit_dump"]
+    dump["container_id"] = body.get("container_id")
+    total = dump.pop("pypylog_file_bytes", None)       # absent: old image or no PYPYLOG
+    extra = dump.pop("pypylog_extra", "")
+    if total is not None:
+        parts, offset = [], 0
+        while offset < total:
+            body, err = _dump_call(url, {"log_offset": offset,
+                                         "log_size": min(chunk_size, total - offset)}, timeout)
+            if err:
+                dump["pypylog_error"] = "log chunk at offset %d: %s" % (offset, err)
+                break
+            data = gzip.decompress(base64.b64decode(body["jit_dump"]["gzip_b64"]))
+            if not data:
+                dump["pypylog_error"] = "log ended at %d bytes, expected %d" % (offset, total)
+                break
+            parts.append(data)
+            offset += len(data)
+            print("  JIT log: %.1f / %.1f MB" % (offset / 1e6, total / 1e6))
+        else:
+            log = b"".join(parts) + extra.encode()
+            dump["pypylog_bytes"] = len(log)
+            dump["pypylog_gzip_b64"] = base64.b64encode(gzip.compress(log)).decode("ascii")
+    return dump, None
+
+
 def run_capture(cmd, timeout=30):
     """Run cmd and return (stdout, stderr), keeping partial output if it times out."""
     def dec(b):
@@ -88,10 +144,12 @@ def dump_vm_diagnostics(ssh, name):
             print("--- stderr ---\n" + err.strip())
     print("\n===== end VM diagnostics =====\n")
 
-def force_cold(stack, gateway, name):
+def force_cold(stack, gateway, name, extra_env=()):
     """Re-deploy with a changed env var so faasd replaces the container (SeBS does the same trick)."""
-    subprocess.run(["faas-cli", "deploy", "-f", stack, "--gateway", gateway, "--filter", name,
-                    "--env", "SEBS_COLD_TOKEN=" + uuid.uuid4().hex[:8]],
+    env_args = []
+    for item in ["SEBS_COLD_TOKEN=" + uuid.uuid4().hex[:8], *extra_env]:
+        env_args += ["--env", item]
+    subprocess.run(["faas-cli", "deploy", "-f", stack, "--gateway", gateway, "--filter", name] + env_args,
                    check=True)
 
 
@@ -127,7 +185,7 @@ def main():
     ap.add_argument("--stack", default="stack.yaml")
     ap.add_argument("--input", default="input.json")
     ap.add_argument("--benchmark", required=True, help="label stored in every record, e.g. 110.dynamic-html")
-    ap.add_argument("--mode", choices=["warm", "cold", "burst"], required=True)
+    ap.add_argument("--mode", choices=["warm", "cold", "burst", "jit"], required=True)
     ap.add_argument("-n", type=int, default=50, help="calls (warm/cold) or concurrency (burst)")
     ap.add_argument("--rounds", type=int, default=5, help="burst rounds")
     ap.add_argument("--settle", type=float, default=1.0, help="seconds to wait after 'ready' in cold mode (not counted in client latency)")
@@ -137,12 +195,18 @@ def main():
     ap.add_argument("--input-module", help="path to the benchmark's input.py to validate the first output")
     ap.add_argument("--data-dir", default=None)
     ap.add_argument("--vm-ssh", default=None, help='how to reach the faasd VM, e.g. "ubuntu@192.168.64.5" or "-p 2222 user@127.0.0.1"')
+    ap.add_argument("--deploy-env", action="append", default=[], metavar="KEY=VALUE",
+                    help="jit mode: extra environment for the fresh deployment (repeatable)")
+    ap.add_argument("--jit-dump", metavar="PATH",
+                    help="jit mode: after the calls, write the function's JIT dump (final counters, "
+                         "events, PYPYLOG) to PATH as JSON")
     a = ap.parse_args()
 
     payload = json.load(open(a.input))
     url = "%s/function/%s" % (a.gateway.rstrip("/"), a.function)
     run_id = uuid.uuid4().hex[:8]
     records = []
+    dump_error = None
 
     def add(rec, **extra):
         rec.update(benchmark=a.benchmark, mode=a.mode, run_id=run_id, **extra)
@@ -161,6 +225,28 @@ def main():
             rec = invoke_when_up(url, payload, a.timeout)
             rec["cold_total_s"] = rec["client_recv"] - t0       # deploy + ready + settle + first call
             add(rec, idx=i, warmup=False)
+    elif a.mode == "jit":
+        force_cold(a.stack, a.gateway, a.function, a.deploy_env)
+        wait_ready(a.stack, a.gateway, a.function)
+        time.sleep(a.settle)
+        for i in range(a.n):
+            rec = invoke_when_up(url, payload, a.timeout)
+            if rec["http_status"] == 200 and rec["jit"] is None:
+                raise SystemExit("ERROR: the response has no 'jit' data: is SEBS_JIT_TRACE set "
+                                 "(--deploy-env) and the image built with the current base_handler.py?")
+            add(rec, idx=i, warmup=False, deploy_env=a.deploy_env)
+            if i % 50 == 0 or i == a.n - 1:
+                print("  jit call %d/%d: %.2f ms" % (i + 1, a.n, (rec["function_time_s"] or 0) * 1e3))
+        if a.jit_dump:   # failures are reported after the records are written, not instead
+            dump, err = fetch_jit_dump(url, a.timeout)
+            if err:
+                dump_error = "JIT dump request failed: " + err
+            else:
+                with open(a.jit_dump, "w") as f:
+                    json.dump(dump, f)
+                print("JIT dump written to %s" % a.jit_dump)
+                if dump.get("pypylog_error"):
+                    print("WARNING: PYPYLOG not included in the dump: %s" % dump["pypylog_error"])
     else:  # burst
         for rnd in range(a.rounds):
             with ThreadPoolExecutor(max_workers=a.n) as ex:
@@ -197,6 +283,9 @@ def main():
     print("%d/%d calls OK, results appended to %s (run_id %s)" % (len(ok), len(records), a.out, run_id))
     if a.mode == "cold" and ok and not all(r["is_cold"] for r in ok):
         print("WARNING: some 'cold' calls were served by a warm container - redeploy did not replace it")
+    if dump_error:
+        dump_logs(a.gateway, a.function, lines=30)
+        raise SystemExit("ERROR: " + dump_error)
 
 
 if __name__ == "__main__":
