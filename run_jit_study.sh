@@ -13,7 +13,7 @@
 #
 # A failed call stops the study (see --max-failures).
 #
-# Then local-benchmarks/plotting.py draws the plots (01..08) and summary.txt.
+# Then plotting.py (copied from local-benchmarks/) draws the plots (01..08) and summary.txt.
 # The functions must already be built/deployed with the current base_handler.py and
 # base_jit_trace.py (run_multiple_benchmarks.sh does that), and the input must exist.
 set -euo pipefail
@@ -75,8 +75,7 @@ if [[ ! "$ITERATIONS" =~ ^[1-9][0-9]*$ || ! "$REPEATS" =~ ^[1-9][0-9]*$ || ! "$M
         "$ITERATIONS" "$REPEATS" "$MAX_FAILURES" >&2
     exit 2
 fi
-LOCAL_BENCHMARKS_DIR="${LOCAL_BENCHMARKS_DIR:-$SCRIPT_DIR/../local-benchmarks}"
-PLOTTING="$LOCAL_BENCHMARKS_DIR/plotting.py"
+PLOTTING="$SCRIPT_DIR/plotting.py"   # copy of local-benchmarks/plotting.py, kept in this repo
 STACK_FILE="$SCRIPT_DIR/$PREFIX/stack.yaml"
 
 for f in "$STACK_FILE" "$INPUT" "$PLOTTING"; do

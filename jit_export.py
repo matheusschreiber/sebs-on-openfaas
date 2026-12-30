@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Convert a `run.py --mode jit` results file into the layout of local-benchmarks,
-so that local-benchmarks/plotting.py can be used unchanged on OpenFaaS runs.
+so that plotting.py (this repo's copy of local-benchmarks/plotting.py) can be used on OpenFaaS runs.
 
 Input:   results.jsonl written by run.py --mode jit (one line per call, each with the
          `jit` field returned by the function), and optionally the --jit-dump JSON.
