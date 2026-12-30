@@ -6,3 +6,4 @@ build
 .staging/
 benchmarks/*/logs/
 .local-venv/
+benchmarks/*/.deploy-key

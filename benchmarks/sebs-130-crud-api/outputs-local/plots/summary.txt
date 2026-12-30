@@ -1,0 +1,15 @@
+Benchmark: 130.crud-api   input size: test   iterations: 5000
+First iteration: 11.46 ms   steady state (last 20%): 1.87 ms   -> first call is 6.1x slower
+Warm-up over (block medians within 10% of steady state from then on): iteration 4000, 3400, 2200, 2300, 2900
+Steady-state speed-up: 1.64x   [1.56, 1.79] (range over 5 runs)
+  run 1: JIT off median 3.35 ms, JIT on steady state 1.87 ms -> 1.79x; time saved at the end +3.80 s
+  run 2: JIT off median 3.15 ms, JIT on steady state 1.92 ms -> 1.64x; time saved at the end +2.76 s
+  run 3: JIT off median 3.34 ms, JIT on steady state 2.04 ms -> 1.63x; time saved at the end +3.86 s
+  run 4: JIT off median 3.28 ms, JIT on steady state 2.11 ms -> 1.56x; time saved at the end +2.82 s
+  run 5: JIT off median 3.31 ms, JIT on steady state 2.01 ms -> 1.65x; time saved at the end +3.43 s
+Break-even reached in 5 of 5 runs, at iteration 1289 to 2342 (median 1766)
+JIT tracing time: 611.5 ms   backend time: 183.9 ms   (6.3% of total run time; units assumed: s)
+JIT events (detailed pass): bridge: 506, entry bridge: 240, loop: 133, trace abort: 18
+Time spent in the Python compile hook during the timing pass: 28.94 ms (instrumentation overhead, already included in iteration times)
+Optimiser: median 10% of ops removed per trace; total ops 123052 -> 40438; guards 20583 -> 10347
+Compiled-code entries: loops 17167892, bridges 15185402, entry bridges 8491607

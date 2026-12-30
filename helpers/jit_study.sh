@@ -154,7 +154,7 @@ study_nojit() {
     if grep -q '"jit_enabled": true' "$RAW_DIR/pypy-nojit-$1.jsonl"; then
         printf 'ERROR: %s-pypy-nojit reports jit_enabled=true: it did not run with "--jit off".\n' \
             "$PREFIX" >&2
-        printf 'On faasd, check that it has its own image tag in %s and rebuild it (bash verify.sh).\n' \
+        printf 'On faasd, check that it has its own image tag in %s and rebuild it (bash run.sh --rebuild).\n' \
             "$STACK_FILE" >&2
         exit 1
     fi

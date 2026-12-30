@@ -1,5 +1,5 @@
 #!/bin/bash
-# Sourced by verify.sh and run.sh (after setting SCRIPT_DIR to the repository root):
+# Sourced by run.sh, local.sh and helpers/verify.sh (after setting SCRIPT_DIR to the repository root):
 # the benchmark table, the options both scripts share, and the .env loading.
 
 # ---------------------------------------------------------------- benchmarks

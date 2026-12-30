@@ -1,5 +1,5 @@
 #!/bin/bash
-# Sourced by run.sh and verify.sh: numbered stage banners with the elapsed time, and
+# Sourced by run.sh, local.sh and helpers/verify.sh: numbered stage banners with the elapsed time, and
 # a quiet terminal with the full output in a log file.
 #
 #   start_logging NAME       from then on, all output goes to $LOG_DIR/NAME-<time>.log;

@@ -1,0 +1,15 @@
+Benchmark: 090.jit-kernel   input size: test   iterations: 5000
+First iteration: 0.72 ms   steady state (last 20%): 0.04 ms   -> first call is 18.9x slower
+Warm-up over (block medians within 10% of steady state from then on): iteration 2900, 3500, 2900, 2900, 2600
+Steady-state speed-up: 27.64x   [26.32, 28.51] (range over 5 runs)
+  run 1: JIT off median 1.00 ms, JIT on steady state 0.04 ms -> 26.32x; time saved at the end +4.78 s
+  run 2: JIT off median 1.00 ms, JIT on steady state 0.04 ms -> 28.51x; time saved at the end +4.82 s
+  run 3: JIT off median 1.00 ms, JIT on steady state 0.04 ms -> 28.51x; time saved at the end +4.79 s
+  run 4: JIT off median 0.99 ms, JIT on steady state 0.04 ms -> 27.56x; time saved at the end +4.76 s
+  run 5: JIT off median 0.99 ms, JIT on steady state 0.04 ms -> 27.64x; time saved at the end +4.80 s
+Break-even reached in 5 of 5 runs, at iteration 0 to 0 (median 0)
+JIT tracing time: 336.4 ms   backend time: 51.8 ms   (120.2% of total run time; units assumed: s)
+JIT events (detailed pass): bridge: 91, entry bridge: 64, loop: 16, trace abort: 21
+Time spent in the Python compile hook during the timing pass: 7.68 ms (instrumentation overhead, already included in iteration times)
+Optimiser: median 40% of ops removed per trace; total ops 62940 -> 14304; guards 8986 -> 3352
+Compiled-code entries: loops 55177474, bridges 4506496, entry bridges 3477707

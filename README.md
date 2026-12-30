@@ -13,36 +13,48 @@ scripts here build, deploy and invoke the functions themselves.
 
 ## Workflow
 
-```bash
-bash verify.sh dynamic-html     # prepare and check the benchmark (once, and after code changes)
-bash run.sh dynamic-html        # the JIT study
-```
-
-or, with no faasd, VM or SSH at all (see [`local.sh`](#localsh-benchmark)):
+One command per benchmark, on faasd or on this machine:
 
 ```bash
-bash local.sh dynamic-html      # prepare, check and run the same JIT study on this machine
+bash run.sh dynamic-html        # functions on faasd
+bash local.sh dynamic-html      # functions as local PyPy processes (no faasd, VM or SSH)
 ```
 
-`verify.sh` and `run.sh` take the benchmark name (`--help` lists them) and the same connection options:
-`--gateway URL`, `--ssh-target USER@HOST`, `--ssh-port PORT`, `--ssh-key FILE`. Options on
-the command line win over the values in `.env`. The terminal shows only the stage banners,
-progress bars and warnings; the full output goes to the benchmark's `logs/` folder. Set `VERBOSE=1` to
-see everything on the terminal instead.
+Both first run `helpers/verify.sh`, which makes the benchmark ready and does only what is
+needed: it starts the storage if the benchmark uses it and it is not running, builds and
+deploys the functions if their code, stack or gateway changed, creates the input if it is
+missing, then validates the output and records the environment. Then they run the JIT study.
 
-### `verify.sh <benchmark>`
+Options of both: `--iterations N`, `--repeats N`, `--max-failures N` (the study) and
+`--new-input`. `run.sh` also takes `--rebuild`, `--skip-build` and the connection options
+`--gateway URL`, `--ssh-target USER@HOST`, `--ssh-port PORT`, `--ssh-key FILE`; `local.sh`
+takes `--pypy PATH`. Options on the command line win over the values in `.env`; `--help` lists
+the benchmarks. The terminal shows only the stage banners (nested ones as `1/12 › 3/5`),
+progress bars and warnings; the full output goes to the benchmark's `logs/` folder. Set
+`VERBOSE=1` to see everything on the terminal instead.
+
+### `helpers/verify.sh <benchmark>` (called by run.sh and local.sh)
 
 1. **Storage** (object/NoSQL benchmarks only): reuses the SeBS storage described by
    `$SEBS_DIR/storage.json` if it answers, otherwise starts it, and writes its address and
    credentials into the benchmark's `stack.yaml`.
-2. **Build and deploy** both functions with `faas-cli up` (see [Build context](#build-context)).
-   With `--skip-build` it only checks that both functions are deployed.
+2. **Functions**: stages the code (see [Build context](#build-context)) and builds and deploys
+   both functions with `faas-cli up` only if the staged files, the stack (including the storage
+   settings) or the gateway differ from the last deploy (recorded in
+   `benchmarks/sebs-<id>/.deploy-key`), or if a function is not deployed. `--rebuild` always
+   deploys; `--skip-build` never does and only checks that both functions are deployed.
+   With `--local` (local.sh): the PyPy virtual environment instead (see below).
 3. **Input**: `helpers/make_input.py` calls the benchmark's own `input.py` and writes
-   `benchmarks/sebs-<id>/input.json` (uploading input files to the object storage when needed).
+   `benchmarks/sebs-<id>/input.json` (uploading input files to the object storage when needed),
+   if it is missing, if the storage was just started, or with `--new-input`.
 4. **Validation**: 3 calls to each function; the first output is checked with the
    benchmark's `validate_output()`, so JIT on and off are known to compute the right result.
 5. **Environment**: `benchmarks/sebs-<id>/env.log` records the client machine, the faasd
-   machine (over SSH), the faas-cli version, the images and their Python, and the commits.
+   machine (over SSH), the faas-cli version, the images and their Python, and the commits
+   (`env-local.log` with `--local`: this machine, PyPy and the installed packages).
+
+It can be run on its own, e.g. `bash helpers/verify.sh dynamic-html` to check a deployment.
+`bash helpers/shutdown.sh` stops the storage.
 
 ### `run.sh <benchmark>`
 
@@ -79,12 +91,15 @@ The same JIT study as `run.sh` (same passes, options, exports and figures, from 
 `helpers/jit_study.sh`), with the functions on this machine instead of faasd. Each function is
 a local PyPy process serving the same staged code over HTTP, behind a local gateway
 (`helpers/local_faas.py`), and each pass starts a new process, as `run.sh` starts a new
-container. `-pypy-nojit` runs with `pypy --jit off`. Before the study it does steps 1, 3 and 4
-of `verify.sh` (storage, input, validation), and instead of building an image it creates a
-PyPy virtual environment with the benchmark's requirements in `.local-venv/sebs-<id>/`,
-reused as long as PyPy and the requirements stay the same.
+container. `-pypy-nojit` runs with `pypy --jit off`. Before the study it runs
+`helpers/verify.sh --local`, which instead of building images stages the code in
+`.staging/local/` and creates a PyPy virtual environment with the benchmark's requirements in
+`.local-venv/sebs-<id>/`, reused as long as PyPy and the requirements stay the same.
 
 - PyPy comes from `--pypy PATH`, else `$PYPY`, else `pypy3`; `.env` only needs `SEBS_DIR`.
+  On Ubuntu: `sudo apt-get install pypy3 pypy3-venv pypy3-dev` (the headers in `pypy3-dev` are
+  needed to compile packages that have no PyPy wheel, such as the bindings minio needs; version
+  caps for PyPy go in `helpers/local-constraints.txt`).
 - Results go to `benchmarks/sebs-<id>/outputs-local/` (same layout as `outputs/`, emptied at
   every run; its `env.log` describes this machine), so local and faasd results never mix.
 - Differences from faasd: the local PyPy version (possibly another Python version than the
@@ -106,14 +121,13 @@ The figures (drawn by `helpers/plotting.py`):
 ## Repository layout
 
 ```text
-verify.sh            prepare and check one benchmark on faasd
 run.sh               JIT study of one benchmark on faasd
 local.sh             the same JIT study with the functions as local PyPy processes
-shutdown.sh          stop the SeBS storage
 benchmarks/sebs-<id>/    everything about one benchmark:
   stack.yaml         its two OpenFaaS functions
-  input.json         input, written by verify.sh
-  env.log            environment, written by verify.sh
+  input.json         input, written by helpers/verify.sh
+  env.log            environment, written by helpers/verify.sh (env-local.log: --local)
+  .deploy-key        what was last deployed to faasd (ignored by git)
   outputs/           JIT study results, written by run.sh (emptied at every run)
   outputs-local/     JIT study results, written by local.sh (emptied at every run)
   logs/              full output of the scripts (ignored by git)
@@ -124,8 +138,10 @@ base_files/
   base_storage.py    SeBS object-storage wrapper (staged as storage.py when imported)
   base_nosql.py      SeBS NoSQL wrapper (staged as nosql.py when imported)
 helpers/
+  verify.sh          makes a benchmark ready (called by run.sh and local.sh)
+  shutdown.sh        stops the SeBS storage
   common.sh          benchmark table, shared options, .env loading
-  prepare.sh         storage, build context, input and validation (verify.sh, local.sh)
+  prepare.sh         storage, build context, input, validation, local venv (verify.sh, local.sh)
   jit_study.sh       the JIT study passes, export and plots (run.sh, local.sh)
   progress.sh        stage banners and logging
   local_faas.py      local stand-in for faasd and faas-cli (local.sh)
@@ -139,7 +155,7 @@ reports/             written analyses of past runs
 
 ### Build context
 
-`verify.sh` stages each benchmark in `.staging/sebs-<id>/` before `faas-cli up`, in this
+`helpers/verify.sh` stages each benchmark in `.staging/sebs-<id>/` before `faas-cli up`, in this
 order (later steps override earlier ones):
 
 1. the static resources of the SeBS benchmark (what its `init.sh` copies, e.g. templates);
@@ -204,9 +220,9 @@ docker login                                                    # to push the im
 ### Storage
 
 SeBS storage (S3-compatible object storage and a NoSQL service) runs in Docker on the
-machine running `verify.sh`, which starts it when a benchmark needs it. The functions reach
+machine running `run.sh`/`local.sh` (through `helpers/verify.sh`), which start it when a benchmark needs it. The functions reach
 it at the **external** address in `storage.json`, so that address must be reachable from the
 faasd host; do not expose the storage ports publicly. `storage.json` and the stack files of
 storage benchmarks contain credentials: review them before publishing. Stop the storage with
-`bash shutdown.sh`. See the SeBS
+`bash helpers/shutdown.sh`. See the SeBS
 [storage documentation](https://sebs.readthedocs.io/en/latest/storage.html).

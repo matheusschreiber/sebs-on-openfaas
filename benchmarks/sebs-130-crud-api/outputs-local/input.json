@@ -1,0 +1,14 @@
+{
+  "requests": [
+    {
+      "route": "GET /cart/{id}",
+      "path": {
+        "id": "game-gothic"
+      },
+      "body": {
+        "cart": "d9d1c3ab8d6949b7b6c63a4464e7826a"
+      }
+    }
+  ],
+  "size": "test"
+}

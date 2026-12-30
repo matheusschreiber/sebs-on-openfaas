@@ -1,12 +1,16 @@
 #!/bin/bash
-# Sourced by verify.sh and local.sh (after helpers/common.sh, benchmark_info and load_env):
+# Sourced by helpers/verify.sh and local.sh (after helpers/common.sh, benchmark_info and load_env):
 # the steps that prepare a benchmark, whether its functions run on faasd or locally.
 #
-#   prepare_storage       SeBS storage for object/NoSQL benchmarks; sets INPUT_ARGS and
-#                         STORAGE_DESCRIPTION
+#   prepare_storage       SeBS storage for object/NoSQL benchmarks, started only if it does not
+#                         answer; sets INPUT_ARGS, STORAGE_DESCRIPTION and STORAGE_STARTED
 #   stage_build_context   the function's code in $STAGE_ROOT/<prefix>; sets STAGED_DIR, STAGED_STACK
-#   create_input          INPUT_FILE from the benchmark's input.py
+#   deploy_key            fingerprint of the staged code, stack and gateway (redeploy if it changes)
+#   ensure_input          INPUT_FILE from the benchmark's input.py, if missing (or storage restarted)
 #   validate_functions    3 calls to each function, first output checked by validate_output()
+#   local_pypy_env        local.sh: staged code + PyPy venv with the requirements; sets VENV
+#   start_local_gateway   local.sh: helpers/local_faas.py on a free port; sets GATEWAY_URL
+#   write_env_log FILE    the environment (faasd or local) of the run
 
 SEBS_BENCH_DIR="$SEBS_DIR/benchmarks/$BENCH_DIR"
 FUNCTION_PY="$SEBS_BENCH_DIR/python/function.py"
@@ -23,6 +27,7 @@ fi
 prepare_storage() {
     INPUT_ARGS=(--size test)
     STORAGE_DESCRIPTION="storage: none"
+    STORAGE_STARTED=0
     if [[ "$BENCH_STORAGE" == none ]]; then
         echo "$BENCH_NAME uses no storage."
         return 0
@@ -45,6 +50,7 @@ PY
     else
         echo "Starting the object and NoSQL storage (SeBS)..."
         (cd "$SEBS_DIR" && python3 -m sebs.cli storage start all configs/storage.json --output-json storage.json)
+        STORAGE_STARTED=1
     fi
     # Host-side endpoints (127.0.0.1:<mapped port>) are for make_input.py; the external
     # addresses are what the functions use.
@@ -146,6 +152,7 @@ stage_build_context() {
     #       environment, outputs and logs)
     cp -a "$BENCH_FOLDER/." "$stage_dir/"
     rm -rf "$stage_dir/stack.yaml" "$stage_dir/input.json" "$stage_dir/env.log" \
+        "$stage_dir/env-local.log" "$stage_dir/.deploy-key" \
         "$stage_dir/outputs" "$stage_dir/outputs-local" "$stage_dir/logs"
     find "$stage_dir" -name __pycache__ -type d -prune -exec rm -rf {} +
     cp "$SCRIPT_DIR/base_files/base_handler.py" "$stage_dir/handler.py"
@@ -194,13 +201,29 @@ PY
         "$STACK_FILE" > "$STAGED_STACK"
 }
 
+# deploy_key: fingerprint of what a deployment is made of (staged files, staged stack with the
+# storage settings, gateway). The last deployed one is kept in benchmarks/sebs-<id>/.deploy-key.
+deploy_key() {
+    {
+        (cd "$STAGED_DIR" && find . -type f ! -path '*/__pycache__/*' -print0 | sort -z | xargs -0 sha256sum)
+        sed -E '/^[[:space:]]*gateway:/d' "$STAGED_STACK"
+        echo "$GATEWAY_URL"
+    } | sha256sum | cut -d' ' -f1
+}
+
 # ---------------------------------------------------------------- input
 
-create_input() {
-    python3 helpers/make_input.py "$SEBS_BENCH_DIR" \
-        --data-dir "$SEBS_DIR/benchmarks-data/$BENCH_DIR" \
-        --out "$INPUT_FILE" \
-        "${INPUT_ARGS[@]}"
+# ensure_input: create INPUT_FILE from the benchmark's input.py when it is missing, when the
+# storage was just started (its uploaded files are gone) or when NEW_INPUT=1.
+ensure_input() {
+    if [[ -f "$INPUT_FILE" && "${STORAGE_STARTED:-0}" != 1 && "${NEW_INPUT:-0}" != 1 ]]; then
+        echo "Reusing ${INPUT_FILE#"$SCRIPT_DIR"/} (--new-input to create it again)"
+    else
+        python3 helpers/make_input.py "$SEBS_BENCH_DIR" \
+            --data-dir "$SEBS_DIR/benchmarks-data/$BENCH_DIR" \
+            --out "$INPUT_FILE" \
+            "${INPUT_ARGS[@]}"
+    fi
     cat "$INPUT_FILE"
 }
 
@@ -236,4 +259,125 @@ validate_functions() {
         fi
     done
     rm -f "$results"
+}
+
+# ---------------------------------------------------------------- local functions (local.sh)
+
+# local_pypy_init: PYPY_PATH and PYPY_VERSION from PYPY_BIN (--pypy, $PYPY or pypy3).
+local_pypy_init() {
+    if ! PYPY_PATH="$(command -v "${PYPY_BIN:-pypy3}")"; then
+        printf 'ERROR: PyPy not found (%s): install it or pass --pypy PATH.\n' "${PYPY_BIN:-pypy3}" >&2
+        exit 1
+    fi
+    PYPY_VERSION="$("$PYPY_PATH" -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
+    VENV="$SCRIPT_DIR/.local-venv/$PREFIX"
+    LOCAL_STAGING="$SCRIPT_DIR/.staging/local"
+}
+
+# local_pypy_env: stage the code in .staging/local/<prefix> (requirements for the local PyPy's
+# Python version) and make the PyPy venv .local-venv/<prefix>, reused while PyPy, the
+# requirements and helpers/local-constraints.txt stay the same.
+local_pypy_env() {
+    local_pypy_init
+    if [[ "$PYPY_VERSION" != "$(stack_python_version)" ]]; then
+        echo "NOTE: local PyPy implements Python $PYPY_VERSION, the images Python $(stack_python_version)."
+    fi
+    STAGE_ROOT="$LOCAL_STAGING" STAGE_PY_VERSION="$PYPY_VERSION" stage_build_context
+    local constraints="$SCRIPT_DIR/helpers/local-constraints.txt" key
+    key="$("$PYPY_PATH" -VV 2>&1 | cat - "$STAGED_DIR/requirements.txt" "$constraints" | sha256sum | cut -d' ' -f1)"
+    if [[ -x "$VENV/bin/python" && "$(cat "$VENV/.sebs-key" 2>/dev/null)" == "$key" ]]; then
+        echo "Reusing $VENV (same PyPy and requirements)"
+        return 0
+    fi
+    echo "Creating $VENV"
+    rm -rf "$VENV"
+    "$PYPY_PATH" -m venv "$VENV"
+    if grep -q '[^[:space:]]' "$STAGED_DIR/requirements.txt"; then
+        if ! "$VENV/bin/python" -m pip install --disable-pip-version-check \
+                -r "$STAGED_DIR/requirements.txt" -c "$constraints"; then
+            rm -rf "$VENV"
+            printf 'ERROR: could not install the requirements of %s in the PyPy environment.\n' "$BENCH_NAME" >&2
+            printf 'Packages without a PyPy wheel are compiled: that needs the PyPy headers (Ubuntu: sudo apt-get install pypy3-dev)\n' >&2
+            printf 'and a C compiler. Version caps for PyPy go in %s.\n' "${constraints#"$SCRIPT_DIR"/}" >&2
+            exit 1
+        fi
+    fi
+    printf '%s\n' "$key" > "$VENV/.sebs-key"
+}
+
+# start_local_gateway: the local stand-in for faasd (helpers/local_faas.py) on a free port,
+# with the faas-cli stand-in that helpers/run.py and jit_study.sh call. Sets GATEWAY_URL and
+# GATEWAY_PID; stop it with stop_local_gateway.
+start_local_gateway() {
+    export SEBS_LOCAL_STATE="$LOCAL_STAGING/state-$PREFIX"
+    rm -rf "$SEBS_LOCAL_STATE"
+    mkdir -p "$SEBS_LOCAL_STATE"
+    export SEBS_FAAS_CLI="python3 $SCRIPT_DIR/helpers/local_faas.py cli"
+    local port
+    port="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+    GATEWAY_URL="http://127.0.0.1:$port"
+    VM_SSH=""
+    python3 helpers/local_faas.py gateway --port "$port" --state "$SEBS_LOCAL_STATE" \
+        --staging "$LOCAL_STAGING" --python "$VENV/bin/python" --stack "$STACK_FILE" &
+    GATEWAY_PID=$!
+    for _ in $(seq 100); do
+        if (exec 9<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then break; fi
+        sleep 0.1
+    done
+    echo "Local gateway: $GATEWAY_URL (function output in ${SEBS_LOCAL_STATE#"$SCRIPT_DIR"/}/<function>.log)"
+}
+
+stop_local_gateway() {
+    if [[ -n "${GATEWAY_PID:-}" ]]; then
+        kill "$GATEWAY_PID" 2>/dev/null || true
+        wait "$GATEWAY_PID" 2>/dev/null || true
+        GATEWAY_PID=""
+    fi
+}
+
+# ---------------------------------------------------------------- environment record
+
+# write_env_log FILE [local]: what the results depend on. Nothing here may stop the script:
+# each probe reports its own failure.
+write_env_log() {
+    local image
+    {
+        echo "== date (UTC)"; date -u
+        echo "== benchmark"; echo "$BENCH_NAME ($BENCH_DIR), $STORAGE_DESCRIPTION"
+        if [[ "${2:-}" == local ]]; then
+            echo "== mode"; echo "local: functions as PyPy processes behind helpers/local_faas.py (no faasd)"
+            echo "== machine"
+            uname -a; nproc; free -h 2>/dev/null || true; lscpu 2>/dev/null | head -15 || true
+            echo "== PyPy ($VENV)"; "$VENV/bin/python" -VV 2>&1
+            echo "== packages"; "$VENV/bin/python" -m pip freeze --disable-pip-version-check 2>&1 || true
+        else
+            echo "== gateway"; echo "$GATEWAY_URL"
+            echo "== faas-cli"; faas-cli version --gateway "$GATEWAY_URL" 2>&1 || echo "WARN: faas-cli version failed"
+            echo "== client machine (this one)"
+            uname -a; nproc; free -h 2>/dev/null || true
+            echo "== faasd machine"
+            if [[ -n "${SSH_TARGET:-}" ]]; then
+                # shellcheck disable=SC2086  # VM_SSH holds several ssh arguments
+                ssh -o BatchMode=yes -o ConnectTimeout=10 $VM_SSH \
+                    'uname -a; nproc; free -h; lscpu | head -15; faasd version 2>/dev/null || sudo -n faasd version 2>/dev/null || echo "(faasd version needs sudo)"' 2>&1 \
+                    || echo "WARN: could not reach the faasd machine over SSH ($SSH_TARGET)"
+            else
+                echo "(no SSH target set)"
+            fi
+            echo "== functions (from ${STACK_FILE#"$SCRIPT_DIR"/})"
+            grep -E '^[[:space:]]*(lang|image|BASE_IMAGE|PYTHON_BIN|PYTHON_FLAGS|memory):' "$STACK_FILE" | sed 's/^[[:space:]]*/  /'
+            echo "== python in the function images"
+            for image in $(sed -nE 's/^[[:space:]]*image:[[:space:]]*"?([^"[:space:]]+).*/\1/p' "$STACK_FILE"); do
+                printf '%s: ' "$image"
+                if command -v docker >/dev/null 2>&1 && docker image inspect "$image" >/dev/null 2>&1; then
+                    docker run --rm "$image" python3 -VV 2>&1 | tr '\n' ' '; echo
+                else
+                    echo "(image not available locally)"
+                fi
+            done
+        fi
+        echo "== SeBS commit"; git -C "$SEBS_DIR" rev-parse HEAD 2>&1 || true
+        echo "== sebs-on-openfaas commit"; git -C "$SCRIPT_DIR" rev-parse HEAD 2>&1 || true
+    } > "$1"
+    cat "$1"
 }

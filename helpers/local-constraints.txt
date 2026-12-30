@@ -1,0 +1,6 @@
+# pip constraints for the local PyPy environments of local.sh (not used for the faasd images).
+#
+# argon2-cffi-bindings (needed by minio, the object-storage client): 26.x has no wheel for
+# PyPy and its CMake build cannot find PyPy ("Could NOT find Python"); 25.1.0 builds with
+# setuptools, given the PyPy headers (Ubuntu: sudo apt-get install pypy3-dev).
+argon2-cffi-bindings<26
