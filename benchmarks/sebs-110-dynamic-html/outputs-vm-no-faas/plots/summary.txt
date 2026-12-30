@@ -1,0 +1,15 @@
+Benchmark: 110.dynamic-html   input size: test   iterations: 5000
+First iteration: 8.61 ms   steady state (last 20%): 1.03 ms   -> first call is 8.4x slower
+Warm-up over (block medians within 10% of steady state from then on): iteration 2700, not detected, not detected, 4500, 400
+Steady-state speed-up: 2.21x   [1.67, 3.54] (range over 5 runs)
+  run 1: JIT off median 3.65 ms, JIT on steady state 1.03 ms -> 3.54x; time saved at the end +9.06 s
+  run 2: JIT off median 3.63 ms, JIT on steady state 1.88 ms -> 1.93x; time saved at the end +6.37 s
+  run 3: JIT off median 3.28 ms, JIT on steady state 1.08 ms -> 3.04x; time saved at the end +7.08 s
+  run 4: JIT off median 3.27 ms, JIT on steady state 1.96 ms -> 1.67x; time saved at the end +4.49 s
+  run 5: JIT off median 4.70 ms, JIT on steady state 2.12 ms -> 2.21x; time saved at the end +11.74 s
+Break-even reached in 5 of 5 runs, at iteration 909 to 1288 (median 1038)
+JIT tracing time: 1453.6 ms   backend time: 296.5 ms   (20.3% of total run time; units assumed: s)
+JIT events (detailed pass): bridge: 414, entry bridge: 143, loop: 52, trace abort: 37
+Time spent in the Python compile hook during the timing pass: 24.48 ms (instrumentation overhead, already included in iteration times)
+Optimiser: median 33% of ops removed per trace; total ops 98496 -> 30291; guards 15298 -> 7432
+Compiled-code entries: loops 14491371, bridges 7696095, entry bridges 4496857
