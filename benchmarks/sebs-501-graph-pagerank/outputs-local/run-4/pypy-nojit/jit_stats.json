@@ -1,0 +1,32 @@
+{
+  "runtime": "pypy-nojit",
+  "benchmark": "501.graph-pagerank",
+  "input_size": "test",
+  "iterations": 5000,
+  "platform": "openfaas",
+  "container_ids": [
+    "matheus"
+  ],
+  "jit_statistics_available": false,
+  "jit_defaults": {},
+  "environment": {
+    "python": "3.11.13 (7.3.20+dfsg-4, Oct 29 2025, 17:24:08)\n[PyPy 7.3.20 with GCC 15.2.0]",
+    "pypy_version_info": "sys.pypy_version_info(major=7, minor=3, micro=20, releaselevel='final', serial=0)",
+    "fprocess": "pypy3 --jit off index.py",
+    "PYPYLOG": null,
+    "SEBS_JIT_LOG": null,
+    "hook_operations": false
+  },
+  "deploy_env": [
+    "SEBS_JIT_TRACE=light"
+  ],
+  "compilation_summary": {
+    "total_compilations": 0,
+    "compilation_types": {},
+    "trace_aborts": 0,
+    "trace_too_long": 0,
+    "total_hook_overhead_ns": 0
+  },
+  "jit_snapshot_before": null,
+  "jit_snapshot_after": null
+}

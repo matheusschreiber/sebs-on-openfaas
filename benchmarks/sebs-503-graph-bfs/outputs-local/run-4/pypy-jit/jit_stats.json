@@ -1,0 +1,122 @@
+{
+  "runtime": "pypy-jit",
+  "benchmark": "503.graph-bfs",
+  "input_size": "test",
+  "iterations": 5000,
+  "platform": "openfaas",
+  "container_ids": [
+    "matheus"
+  ],
+  "jit_statistics_available": true,
+  "jit_defaults": {
+    "loop_longevity": 1000,
+    "enable_opts": "all",
+    "vec_cost": 0,
+    "retrace_limit": 0,
+    "trace_eagerness": 200,
+    "max_unroll_loops": 0,
+    "decay": 40,
+    "vec_all": 0,
+    "inlining": 1,
+    "max_unroll_recursion": 7,
+    "pureop_historylength": 16,
+    "trace_limit": 6000,
+    "vec": 0,
+    "max_retrace_guards": 15,
+    "threshold": 1039,
+    "disable_unrolling": 200,
+    "function_threshold": 1619
+  },
+  "environment": {
+    "python": "3.11.13 (7.3.20+dfsg-4, Oct 29 2025, 17:24:08)\n[PyPy 7.3.20 with GCC 15.2.0]",
+    "pypy_version_info": "sys.pypy_version_info(major=7, minor=3, micro=20, releaselevel='final', serial=0)",
+    "fprocess": "pypy3 index.py",
+    "PYPYLOG": null,
+    "SEBS_JIT_LOG": null,
+    "hook_operations": false
+  },
+  "deploy_env": [
+    "SEBS_JIT_TRACE=light"
+  ],
+  "compilation_summary": {
+    "total_compilations": 233,
+    "compilation_types": {
+      "bridge": 129,
+      "entry bridge": 82,
+      "loop": 22
+    },
+    "trace_aborts": 23,
+    "trace_too_long": 23,
+    "total_hook_overhead_ns": 9131637
+  },
+  "jit_snapshot_before": {
+    "timestamp_ns": 46015019767818,
+    "counters": {
+      "TRACING": 25,
+      "BACKEND": 24,
+      "OPS": 6739,
+      "HEAPCACHED_OPS": 4102,
+      "RECORDED_OPS": 1964,
+      "GUARDS": 631,
+      "OPT_OPS": 2073,
+      "OPT_GUARDS": 540,
+      "OPT_GUARDS_SHARED": 286,
+      "OPT_FORCINGS": 0,
+      "OPT_VECTORIZE_TRY": 0,
+      "OPT_VECTORIZED": 0,
+      "ABORT_TOO_LONG": 0,
+      "ABORT_BRIDGE": 0,
+      "ABORT_BAD_LOOP": 0,
+      "ABORT_ESCAPE": 0,
+      "ABORT_FORCE_QUASIIMMUT": 1,
+      "ABORT_SEGMENTED_TRACE": 0,
+      "FORCE_VIRTUALIZABLES": 0,
+      "NVIRTUALS": 214,
+      "NVHOLES": 52,
+      "NVREUSED": 61,
+      "TOTAL_COMPILED_LOOPS": 13,
+      "TOTAL_COMPILED_BRIDGES": 11,
+      "TOTAL_FREED_LOOPS": 0,
+      "TOTAL_FREED_BRIDGES": 0
+    },
+    "counter_times": {
+      "TRACING": 0.009242773056030273,
+      "BACKEND": 0.0050945281982421875
+    },
+    "loop_run_times": {}
+  },
+  "jit_snapshot_after": {
+    "counters": {
+      "TRACING": 275,
+      "BACKEND": 250,
+      "OPS": 804418,
+      "HEAPCACHED_OPS": 740170,
+      "RECORDED_OPS": 233133,
+      "GUARDS": 34771,
+      "OPT_OPS": 46483,
+      "OPT_GUARDS": 8101,
+      "OPT_GUARDS_SHARED": 4366,
+      "OPT_FORCINGS": 0,
+      "OPT_VECTORIZE_TRY": 0,
+      "OPT_VECTORIZED": 0,
+      "ABORT_TOO_LONG": 24,
+      "ABORT_BRIDGE": 0,
+      "ABORT_BAD_LOOP": 0,
+      "ABORT_ESCAPE": 0,
+      "ABORT_FORCE_QUASIIMMUT": 1,
+      "ABORT_SEGMENTED_TRACE": 0,
+      "FORCE_VIRTUALIZABLES": 388,
+      "NVIRTUALS": 30410,
+      "NVHOLES": 18683,
+      "NVREUSED": 8459,
+      "TOTAL_COMPILED_LOOPS": 125,
+      "TOTAL_COMPILED_BRIDGES": 137,
+      "TOTAL_FREED_LOOPS": 4,
+      "TOTAL_FREED_BRIDGES": 0
+    },
+    "counter_times": {
+      "TRACING": 0.39365196228027344,
+      "BACKEND": 0.07396721839904785
+    }
+  }
+}

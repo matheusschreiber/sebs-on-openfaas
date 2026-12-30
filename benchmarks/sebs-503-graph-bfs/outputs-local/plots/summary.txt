@@ -1,0 +1,15 @@
+Benchmark: 503.graph-bfs   input size: test   iterations: 5000
+First iteration: 0.90 ms   steady state (last 20%): 0.16 ms   -> first call is 5.6x slower
+Warm-up over (block medians within 10% of steady state from then on): iteration 2700, 3400, not detected, 2600, not detected
+Steady-state speed-up: 4.44x   [3.94, 4.69] (range over 5 runs)
+  run 1: JIT off median 0.71 ms, JIT on steady state 0.16 ms -> 4.44x; time saved at the end +2.29 s
+  run 2: JIT off median 0.74 ms, JIT on steady state 0.17 ms -> 4.44x; time saved at the end +2.45 s
+  run 3: JIT off median 0.72 ms, JIT on steady state 0.16 ms -> 4.52x; time saved at the end +2.27 s
+  run 4: JIT off median 0.70 ms, JIT on steady state 0.15 ms -> 4.69x; time saved at the end +2.27 s
+  run 5: JIT off median 0.71 ms, JIT on steady state 0.18 ms -> 3.94x; time saved at the end +2.19 s
+Break-even reached in 5 of 5 runs, at iteration 89 to 195 (median 128)
+JIT tracing time: 397.7 ms   backend time: 69.4 ms   (37.1% of total run time; units assumed: s)
+JIT events (detailed pass): bridge: 133, entry bridge: 75, loop: 22, trace abort: 24
+Time spent in the Python compile hook during the timing pass: 9.72 ms (instrumentation overhead, already included in iteration times)
+Optimiser: median 35% of ops removed per trace; total ops 68949 -> 17021; guards 10233 -> 3982
+Compiled-code entries: loops 5878341, bridges 8835744, entry bridges 4577715

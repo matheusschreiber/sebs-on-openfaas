@@ -1,0 +1,15 @@
+Benchmark: 502.graph-mst   input size: test   iterations: 5000
+First iteration: 1.44 ms   steady state (last 20%): 0.14 ms   -> first call is 10.4x slower
+Warm-up over (block medians within 10% of steady state from then on): iteration 4400, 4000, 4000, not detected, 2700
+Steady-state speed-up: 4.76x   [4.55, 5.12] (range over 5 runs)
+  run 1: JIT off median 0.71 ms, JIT on steady state 0.14 ms -> 5.12x; time saved at the end +2.38 s
+  run 2: JIT off median 0.70 ms, JIT on steady state 0.15 ms -> 4.76x; time saved at the end +2.35 s
+  run 3: JIT off median 0.69 ms, JIT on steady state 0.15 ms -> 4.73x; time saved at the end +2.27 s
+  run 4: JIT off median 0.69 ms, JIT on steady state 0.14 ms -> 4.87x; time saved at the end +2.32 s
+  run 5: JIT off median 0.70 ms, JIT on steady state 0.15 ms -> 4.55x; time saved at the end +2.35 s
+Break-even reached in 5 of 5 runs, at iteration 125 to 181 (median 161)
+JIT tracing time: 359.8 ms   backend time: 71.4 ms   (37.5% of total run time; units assumed: s)
+JIT events (detailed pass): bridge: 129, entry bridge: 75, loop: 22, trace abort: 21
+Time spent in the Python compile hook during the timing pass: 9.64 ms (instrumentation overhead, already included in iteration times)
+Optimiser: median 39% of ops removed per trace; total ops 71668 -> 17634; guards 10707 -> 4162
+Compiled-code entries: loops 5769693, bridges 7576851, entry bridges 4123834

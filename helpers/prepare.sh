@@ -292,13 +292,19 @@ local_pypy_env() {
     echo "Creating $VENV"
     rm -rf "$VENV"
     "$PYPY_PATH" -m venv "$VENV"
+    # The versions SeBS pins often have no wheel for the local PyPy, so pip compiles them.
+    # GCC 14+ makes incompatible pointer types an error, which older C extensions (e.g.
+    # Pillow 10.3.0, pinned by 210/220) still contain: keep it a warning, as older GCCs did.
     if grep -q '[^[:space:]]' "$STAGED_DIR/requirements.txt"; then
-        if ! "$VENV/bin/python" -m pip install --disable-pip-version-check \
+        if ! CFLAGS="${CFLAGS:-} -Wno-error=incompatible-pointer-types" \
+                "$VENV/bin/python" -m pip install --disable-pip-version-check \
                 -r "$STAGED_DIR/requirements.txt" -c "$constraints"; then
             rm -rf "$VENV"
             printf 'ERROR: could not install the requirements of %s in the PyPy environment.\n' "$BENCH_NAME" >&2
-            printf 'Packages without a PyPy wheel are compiled: that needs the PyPy headers (Ubuntu: sudo apt-get install pypy3-dev)\n' >&2
-            printf 'and a C compiler. Version caps for PyPy go in %s.\n' "${constraints#"$SCRIPT_DIR"/}" >&2
+            printf 'Packages without a wheel for this PyPy are compiled, which needs a C compiler, the PyPy headers\n' >&2
+            printf 'and the libraries they wrap. Ubuntu: sudo apt-get install pypy3-dev libjpeg-dev zlib1g-dev\n' >&2
+            printf '(Pillow, for 210/220). Look above for the missing header or library. Version caps for PyPy\n' >&2
+            printf 'go in %s.\n' "${constraints#"$SCRIPT_DIR"/}" >&2
             exit 1
         fi
     fi

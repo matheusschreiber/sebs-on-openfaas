@@ -97,9 +97,11 @@ container. `-pypy-nojit` runs with `pypy --jit off`. Before the study it runs
 `.local-venv/sebs-<id>/`, reused as long as PyPy and the requirements stay the same.
 
 - PyPy comes from `--pypy PATH`, else `$PYPY`, else `pypy3`; `.env` only needs `SEBS_DIR`.
-  On Ubuntu: `sudo apt-get install pypy3 pypy3-venv pypy3-dev` (the headers in `pypy3-dev` are
-  needed to compile packages that have no PyPy wheel, such as the bindings minio needs; version
-  caps for PyPy go in `helpers/local-constraints.txt`).
+  On Ubuntu: `sudo apt-get install pypy3 pypy3-venv pypy3-dev libjpeg-dev zlib1g-dev`. Packages
+  that have no wheel for the local PyPy are compiled: the bindings minio needs (headers in
+  `pypy3-dev`) and the `pillow==10.3.0` that SeBS pins for 210, 220 and 411 (needs `libjpeg-dev`
+  and `zlib1g-dev`; the install passes `-Wno-error=incompatible-pointer-types` so GCC 14+ accepts
+  its C code). Version caps for PyPy go in `helpers/local-constraints.txt`.
 - Results go to `benchmarks/sebs-<id>/outputs-local/` (same layout as `outputs/`, emptied at
   every run; its `env.log` describes this machine), so local and faasd results never mix.
 - Differences from faasd: the local PyPy version (possibly another Python version than the
