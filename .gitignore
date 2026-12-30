@@ -4,4 +4,5 @@ build
 **/**/__pycache__/
 .env
 .staging/
-input-output/logs/
+benchmarks/*/logs/
+.local-venv/
