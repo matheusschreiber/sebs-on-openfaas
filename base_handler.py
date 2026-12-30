@@ -9,7 +9,7 @@ import traceback
 # Must come before function.py: registers the PyPy JIT hooks (if SEBS_JIT_TRACE is set)
 # so that JIT activity while importing the benchmark is recorded as setup (iteration -1).
 from . import jit_trace
-from .function import handler as benchmark_handler   # the unmodified SeBS benchmark (function.py)
+from .function import handler as benchmark_handler   # the SeBS benchmark (function.py)
 
 _lock = threading.Lock()
 _first_request = True

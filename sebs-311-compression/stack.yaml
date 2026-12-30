@@ -17,9 +17,9 @@ functions:
       read_timeout: 60s
       write_timeout: 60s
       exec_timeout: 60s
-      MINIO_STORAGE_CONNECTION_URL: "192.168.0.100:9011"
-      MINIO_STORAGE_ACCESS_KEY: "MLLiCyaR2BLeQaRv8y7ns0jn1w5Xveejt_QDBUrLuDE"
-      MINIO_STORAGE_SECRET_KEY: "f74c350f9bd6c5b00501c3870d986cf73d851a14420455b43175d7eb5b3e7f06"
+      MINIO_STORAGE_CONNECTION_URL: "192.168.0.103:9011"
+      MINIO_STORAGE_ACCESS_KEY: "2aIxShhepR1Hrv7nDRUWNDBn7foyuU5R19WV3jgWuo8"
+      MINIO_STORAGE_SECRET_KEY: "a05306a4482bb1cd12cfc3fa9d38dbb2efa7eeea88f0688ce1e9b2670170b08a"
 
   sebs-311-compression-pypy-nojit:
     lang: python3-http-flex
@@ -35,6 +35,6 @@ functions:
       read_timeout: 60s
       write_timeout: 60s
       exec_timeout: 60s
-      MINIO_STORAGE_CONNECTION_URL: "192.168.0.100:9011"
-      MINIO_STORAGE_ACCESS_KEY: "MLLiCyaR2BLeQaRv8y7ns0jn1w5Xveejt_QDBUrLuDE"
-      MINIO_STORAGE_SECRET_KEY: "f74c350f9bd6c5b00501c3870d986cf73d851a14420455b43175d7eb5b3e7f06"
+      MINIO_STORAGE_CONNECTION_URL: "192.168.0.103:9011"
+      MINIO_STORAGE_ACCESS_KEY: "2aIxShhepR1Hrv7nDRUWNDBn7foyuU5R19WV3jgWuo8"
+      MINIO_STORAGE_SECRET_KEY: "a05306a4482bb1cd12cfc3fa9d38dbb2efa7eeea88f0688ce1e9b2670170b08a"

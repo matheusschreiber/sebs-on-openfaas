@@ -74,6 +74,8 @@ esac
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
+source "$SCRIPT_DIR/progress.sh"
+start_logging "benchmark-$FUNCTION"
 ENV_FILE="$SCRIPT_DIR/.env"
 if [[ ! -f "$ENV_FILE" ]]; then
     printf 'ERROR: %s is missing. Copy .env.example to .env and configure it.\n' "$ENV_FILE" >&2
@@ -82,6 +84,12 @@ fi
 set -a
 source "$ENV_FILE"
 set +a
+# A gateway given to run_multiple_benchmarks.sh --gateway overrides .env.
+GATEWAY_URL="${SEBS_GATEWAY_URL:-${GATEWAY_URL:-}}"
+# Same for the SSH options of run_multiple_benchmarks.sh.
+SSH_TARGET="${SEBS_SSH_TARGET:-${SSH_TARGET:-}}"
+SSH_PORT="${SEBS_SSH_PORT:-${SSH_PORT:-}}"
+SSH_KEY_FILE="${SEBS_SSH_KEY_FILE:-${SSH_KEY_FILE:-}}"
 : "${SEBS_DIR:?Set SEBS_DIR in .env}"
 : "${GATEWAY_URL:?Set GATEWAY_URL in .env}"
 : "${SSH_PORT:?Set SSH_PORT in .env}"
@@ -162,6 +170,7 @@ esac
 
 # CREATING INPUT
 
+stage 1 7 "Creating the input ($FUNCTION)"
 python3 make_input.py "$SEBS/benchmarks/$BENCHMARK_DIR" \
     --data-dir "$SEBS/benchmarks-data/$BENCHMARK_DIR" \
     "${INPUT_ARGS[@]}"
@@ -170,6 +179,7 @@ mv input.json "$OUTPUT_DIR/input.json"
 
 # VALIDATING NEW INPUT 
 
+stage 2 7 "Validating the output (3 warm calls)"
 printf -v VM_SSH -- '-p %q -i %q %q' "$SSH_PORT" "$SSH_KEY_FILE" "$SSH_TARGET"
 B=(--gateway "$GATEWAY_URL" --function "$FUNCTION" --benchmark "$BENCHMARK" --vm-ssh "$VM_SSH")
 VALIDATION_RESULTS="$OUTPUT_DIR/validation-results.jsonl"
@@ -202,8 +212,11 @@ trap - EXIT
 # RUNNING BENCHMARK MULTIPLE TIMES
 
 rm -f "$OUTPUT_DIR/results.jsonl" && touch "$OUTPUT_DIR/results.jsonl"
+stage 3 7 "Warm calls (200)"
 python3 run.py "${B[@]}" --mode warm  -n 200 --stack "$STACK_FILE" --input "$OUTPUT_DIR/input.json" --out "$OUTPUT_DIR/results.jsonl"
+stage 4 7 "Cold calls (50, one redeploy each)"
 python3 run.py "${B[@]}" --mode cold  -n 50  --stack "$STACK_FILE" --input "$OUTPUT_DIR/input.json" --out "$OUTPUT_DIR/results.jsonl"
+stage 5 7 "Burst calls (10 rounds of 20)"
 python3 run.py "${B[@]}" --mode burst -n 20  --stack "$STACK_FILE" --input "$OUTPUT_DIR/input.json" --rounds 10 --out "$OUTPUT_DIR/results.jsonl"
 # python3 run.py "${B[@]}" --mode warm  -n 5000 --stack "$STACK_FILE" --input "$OUTPUT_DIR/input.json" --out "$OUTPUT_DIR/results.jsonl"
 # python3 run.py "${B[@]}" --mode cold  -n 1000 --stack "$STACK_FILE" --input "$OUTPUT_DIR/input.json" --out "$OUTPUT_DIR/results.jsonl"
@@ -211,6 +224,7 @@ python3 run.py "${B[@]}" --mode burst -n 20  --stack "$STACK_FILE" --input "$OUT
 
 # PLOTING RESULTS
 
+stage 6 7 "Plotting (analyze.py)"
 # derive the python compiler label from the function image for the plot titles
 IMAGE_TAG="$DOCKERHUB_USERNAME/$FUNCTION:latest"
 PYTHON_VV="$(docker run --rm "$IMAGE_TAG" python3 -VV 2>/dev/null || true)"
@@ -236,6 +250,7 @@ python3 analyze.py "$OUTPUT_DIR/results.jsonl" --outdir "$OUTPUT_DIR/plots" --py
 
 # REGISTERING THE ENVIRONMENT
 
+stage 7 7 "Recording the environment (env.log)"
 OUT=env.log
 case "$STORAGE" in
     none) STORAGE_DESCRIPTION="storage: none" ;;
@@ -245,7 +260,7 @@ esac
  
 {
   echo "== date (UTC)";  date -u
-  echo "== faas-cli";    faas-cli version
+  echo "== faas-cli";    faas-cli version --gateway "$GATEWAY_URL"
     echo "== host"
     uname -a
     nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || true

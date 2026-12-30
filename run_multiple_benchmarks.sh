@@ -44,13 +44,40 @@ run_comparison() {
     fi
 
     SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+    source "$SCRIPT_DIR/progress.sh"
+    start_logging "run-${benchmark_id}"
+    local steps=4
+    [[ "${JIT_STUDY:-1}" != "0" ]] && steps=5
     cd "$SCRIPT_DIR"   # faas-cli resolves ./template and handler paths from the cwd
 
     # Locate the SeBS repository (same default as local-benchmarks/run_experiment.sh,
     # overridable through SEBS_DIR in .env or the environment).
-    if [[ -z "${SEBS_DIR:-}" && -f "$SCRIPT_DIR/.env" ]]; then
+    if [[ -f "$SCRIPT_DIR/.env" ]]; then
+        local env_sebs_dir="${SEBS_DIR:-}"
         set -a; source "$SCRIPT_DIR/.env"; set +a
+        [[ -n "$env_sebs_dir" ]] && SEBS_DIR="$env_sebs_dir"
     fi
+    # Gateway: --gateway on the command line wins over GATEWAY_URL in .env.
+    # SEBS_GATEWAY_URL is exported so the child scripts apply it after their own .env.
+    if [[ -n "${SEBS_GATEWAY_URL:-}" ]]; then
+        GATEWAY_URL="$SEBS_GATEWAY_URL"
+    fi
+    if [[ -z "${GATEWAY_URL:-}" ]]; then
+        printf 'ERROR: no gateway: pass --gateway URL or set GATEWAY_URL in .env\n' >&2
+        exit 1
+    fi
+    export SEBS_GATEWAY_URL="$GATEWAY_URL" GATEWAY_URL
+    # SSH to the faasd machine (only for diagnostics after failures and env.log):
+    # --ssh-target/--ssh-port/--ssh-key win over SSH_TARGET/SSH_PORT/SSH_KEY_FILE in .env.
+    [[ -n "${SEBS_SSH_TARGET:-}" ]] && SSH_TARGET="$SEBS_SSH_TARGET"
+    [[ -n "${SEBS_SSH_PORT:-}" ]] && SSH_PORT="$SEBS_SSH_PORT"
+    [[ -n "${SEBS_SSH_KEY_FILE:-}" ]] && SSH_KEY_FILE="$SEBS_SSH_KEY_FILE"
+    export SEBS_SSH_TARGET="${SSH_TARGET:-}" SEBS_SSH_PORT="${SSH_PORT:-}" SEBS_SSH_KEY_FILE="${SSH_KEY_FILE:-}"
+    local target_info
+    target_info="$(printf 'Gateway: %s | SSH: %s port %s key %s' "$GATEWAY_URL" \
+        "${SSH_TARGET:-<unset>}" "${SSH_PORT:-<unset>}" "${SSH_KEY_FILE:-<unset>}")"
+    printf '%s\n' "$target_info"
+    [[ -n "${SEBS_PROGRESS_FD:-}" ]] && printf '%s\n' "$target_info" >&"$SEBS_PROGRESS_FD"
     local sebs_dir="${SEBS_DIR:-$SCRIPT_DIR/../serverless-benchmarks}"
     local function_py="$sebs_dir/benchmarks/${benchmark_dir}/python/function.py"
     if [[ ! -f "$function_py" ]]; then
@@ -80,7 +107,7 @@ run_comparison() {
     #   2. OpenFaaS-specific files from sebs-<id>/ (requirements.txt, ffmpeg binary, ...)
     #   3. the shared wrapper base_handler.py as handler.py (the module the template imports)
     #      and its JIT instrumentation base_jit_trace.py as jit_trace.py
-    #   4. the unmodified SeBS function.py and the storage/nosql wrappers it imports
+    #   4. the SeBS function.py (as it is in SEBS_DIR) and the storage/nosql wrappers it imports
     local stage_root="$SCRIPT_DIR/.staging"
     local stage_dir="$stage_root/sebs-${benchmark_id}"
     local sebs_bench_dir="$sebs_dir/benchmarks/${benchmark_dir}"
@@ -159,36 +186,95 @@ PY
         "$STACK_FILE" > "$staged_stack"
     rm -f "$stage_dir/stack.yaml"
 
-    faas-cli up -f "$staged_stack"
+    stage 1 "$steps" "Building and deploying ${prefix}-pypy-jit/-nojit (faas-cli up)"
+    faas-cli up -f "$staged_stack" --gateway "$GATEWAY_URL"
 
-    bash "$SCRIPT_DIR/run_benchmark.sh" \
+    stage 2 "$steps" "Benchmark runs: ${prefix}-pypy-jit"
+    SEBS_STAGE_PREFIX="$STAGE_CONTEXT" bash "$SCRIPT_DIR/run_benchmark.sh" \
         --function "${prefix}-pypy-jit" \
         --benchmark "${benchmark_name}" \
         --benchmark-dir "${benchmark_dir}" \
         --storage "${storage}"
 
-    bash "$SCRIPT_DIR/run_benchmark.sh" \
+    stage 3 "$steps" "Benchmark runs: ${prefix}-pypy-nojit"
+    SEBS_STAGE_PREFIX="$STAGE_CONTEXT" bash "$SCRIPT_DIR/run_benchmark.sh" \
         --function "${prefix}-pypy-nojit" \
         --benchmark "${benchmark_name}" \
         --benchmark-dir "${benchmark_dir}" \
         --storage "${storage}"
 
+    stage 4 "$steps" "Comparing JIT on/off (compare.py)"
     python3 compare.py \
         --run "PyPy (JIT)" "$SCRIPT_DIR/input-output/io-${prefix}-pypy-jit/results.jsonl" \
         --run "PyPy (no JIT)" "$SCRIPT_DIR/input-output/io-${prefix}-pypy-nojit/results.jsonl" \
         --outdir "$SCRIPT_DIR/input-output/comparison-${benchmark_id}"
 
     if [[ "${JIT_STUDY:-1}" != "0" ]]; then
-        bash "$SCRIPT_DIR/run_jit_study.sh" \
+        stage 5 "$steps" "JIT study"
+        SEBS_STAGE_PREFIX="$STAGE_CONTEXT" bash "$SCRIPT_DIR/run_jit_study.sh" \
             --prefix "${prefix}" \
             --benchmark "${benchmark_name}" \
             --input "$SCRIPT_DIR/input-output/io-${prefix}-pypy-jit/input.json"
     fi
 }
 
-if [[ $# -ne 1 ]]; then
-    echo "Usage: $0 <benchmark>"
+usage() {
+    echo "Usage: $0 [--gateway URL] [--ssh-target USER@HOST] [--ssh-port PORT] [--ssh-key FILE] <benchmark>"
+    echo "  --gateway URL            OpenFaaS gateway, e.g. http://host:8080 (default: GATEWAY_URL from .env)"
+    echo "  --ssh-target USER@HOST   SSH login on the faasd machine (default: SSH_TARGET from .env)"
+    echo "  --ssh-port PORT          SSH port (default: SSH_PORT from .env)"
+    echo "  --ssh-key FILE           SSH private key (default: SSH_KEY_FILE from .env)"
+    echo "Each option also accepts the --option=value form."
+}
+
+# need_value OPTION ARGC VALUE: fail unless OPTION was given a non-empty value.
+need_value() {
+    if [[ "$2" -lt 2 || -z "$3" ]]; then
+        echo "ERROR: $1 needs a value" >&2; usage >&2; exit 1
+    fi
+}
+
+SEBS_GATEWAY_URL=""
+SEBS_SSH_TARGET=""
+SEBS_SSH_PORT=""
+SEBS_SSH_KEY_FILE=""
+positional=()
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        -g|--gateway)   need_value "$1" $# "${2:-}"; SEBS_GATEWAY_URL="$2"; shift 2 ;;
+        --gateway=*)    SEBS_GATEWAY_URL="${1#*=}"; shift ;;
+        --ssh-target)   need_value "$1" $# "${2:-}"; SEBS_SSH_TARGET="$2"; shift 2 ;;
+        --ssh-target=*) SEBS_SSH_TARGET="${1#*=}"; shift ;;
+        --ssh-port)     need_value "$1" $# "${2:-}"; SEBS_SSH_PORT="$2"; shift 2 ;;
+        --ssh-port=*)   SEBS_SSH_PORT="${1#*=}"; shift ;;
+        --ssh-key)      need_value "$1" $# "${2:-}"; SEBS_SSH_KEY_FILE="$2"; shift 2 ;;
+        --ssh-key=*)    SEBS_SSH_KEY_FILE="${1#*=}"; shift ;;
+        -h|--help)
+            usage; exit 0 ;;
+        -*)
+            echo "ERROR: unknown option $1" >&2; usage >&2; exit 1 ;;
+        *)
+            positional+=("$1"); shift ;;
+    esac
+done
+if [[ ${#positional[@]} -ne 1 ]]; then
+    usage >&2
     exit 1
+fi
+set -- "${positional[@]}"
+# A bare host or host:port means plain HTTP (faasd serves no HTTPS).
+if [[ -n "$SEBS_GATEWAY_URL" && "$SEBS_GATEWAY_URL" != *://* ]]; then
+    SEBS_GATEWAY_URL="http://$SEBS_GATEWAY_URL"
+fi
+SEBS_GATEWAY_URL="${SEBS_GATEWAY_URL%/}"
+if [[ -n "$SEBS_SSH_PORT" && ! "$SEBS_SSH_PORT" =~ ^[0-9]+$ ]]; then
+    echo "ERROR: --ssh-port must be a number, got '$SEBS_SSH_PORT'" >&2; exit 1
+fi
+if [[ -n "$SEBS_SSH_KEY_FILE" ]]; then
+    SEBS_SSH_KEY_FILE="${SEBS_SSH_KEY_FILE/#\~/$HOME}"
+    if [[ ! -f "$SEBS_SSH_KEY_FILE" ]]; then
+        echo "ERROR: --ssh-key file not found: $SEBS_SSH_KEY_FILE" >&2; exit 1
+    fi
 fi
 
 case "$1" in

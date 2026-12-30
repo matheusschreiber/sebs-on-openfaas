@@ -18,7 +18,7 @@ functions:
       write_timeout: 60s
       exec_timeout: 60s
       NOSQL_STORAGE_TYPE: "scylladb"
-      NOSQL_STORAGE_ENDPOINT: "192.168.0.100:9012"
+      NOSQL_STORAGE_ENDPOINT: "192.168.0.103:9012"
       NOSQL_STORAGE_TABLE_shopping_cart: "shopping_cart"
 
   sebs-130-crud-api-pypy-nojit:
@@ -36,5 +36,5 @@ functions:
       write_timeout: 60s
       exec_timeout: 60s
       NOSQL_STORAGE_TYPE: "scylladb"
-      NOSQL_STORAGE_ENDPOINT: "192.168.0.100:9012"
+      NOSQL_STORAGE_ENDPOINT: "192.168.0.103:9012"
       NOSQL_STORAGE_TABLE_shopping_cart: "shopping_cart"

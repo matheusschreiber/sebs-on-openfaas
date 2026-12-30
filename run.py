@@ -9,7 +9,7 @@ Modes (loosely modelled on the SeBS perf-cost experiment):
          then N sequential calls, all recorded (iteration 0 = first call of the process);
          with --jit-dump, finally fetch the process's JIT state and PYPYLOG file
 """
-import argparse, base64, gzip, importlib.util, json, subprocess, time, uuid
+import argparse, base64, gzip, importlib.util, json, os, shutil, subprocess, sys, time, uuid
 from concurrent.futures import ThreadPoolExecutor
 import requests
 import shlex
@@ -34,6 +34,8 @@ def invoke(url, payload, timeout):
     if not isinstance(body, dict):
         body = {}
     result = body.get("result") if isinstance(body.get("result"), dict) else {}
+    if status >= 400 and isinstance(result.get("result"), str):   # reason given by base_handler.py
+        error = "HTTP %d: %s" % (status, result["result"][:400])
     return {
         "client_send": sent, "client_recv": recv, "client_latency_s": recv - sent,
         "http_status": status, "error": error,
@@ -47,6 +49,68 @@ def invoke(url, payload, timeout):
         "_raw": raw,                  # removed before writing
     }
     
+class Progress:
+    """One-line progress bar, redrawn in place, only on a terminal, so that log files are
+    not filled with it. It goes to stderr, or to the terminal the run_*.sh scripts keep
+    open as SEBS_PROGRESS_FD while the rest of the output goes to their log file."""
+
+    def __init__(self, label, total):
+        self.label, self.total = label, total
+        self.done = self.failed = 0
+        self.start = self.drawn = time.time()
+        self.out, self.separate = sys.stderr, False
+        fd = os.environ.get("SEBS_PROGRESS_FD")
+        if fd:
+            try:
+                self.out, self.separate = os.fdopen(int(fd), "w", closefd=False), True
+            except (OSError, ValueError):
+                pass
+        self.active = self.out.isatty() and total > 0
+        self.prefix = os.environ.get("SEBS_STAGE_PREFIX", "")
+
+    @staticmethod
+    def _clock(seconds):
+        seconds = int(seconds)
+        return "%d:%02d:%02d" % (seconds // 3600, seconds // 60 % 60, seconds % 60) if seconds >= 3600 \
+            else "%d:%02d" % (seconds // 60, seconds % 60)
+
+    def step(self, ok=True):
+        self.done += 1
+        self.failed += not ok
+        now = time.time()
+        if self.active and (self.done == self.total or now - self.drawn >= 0.2):
+            self.drawn = now
+            self._draw(now)
+
+    def _draw(self, now):
+        elapsed = now - self.start
+        left = elapsed / self.done * (self.total - self.done) if self.done else 0
+        width = max(10, min(40, shutil.get_terminal_size((100, 20)).columns - 75))
+        filled = int(width * self.done / self.total)
+        line = "%s%s [%s%s] %d/%d %3d%%  %s elapsed, ~%s left" % (
+            self.prefix, self.label, "#" * filled, "." * (width - filled), self.done, self.total,
+            100 * self.done // self.total, self._clock(elapsed), self._clock(left))
+        if self.failed:
+            line += "  \033[31m%d failed\033[0m" % self.failed
+        self.out.write("\r\033[K" + line)
+        self.out.flush()
+
+    def log(self, message):
+        """Print a line (also on the terminal, if the output goes to a log) without breaking the bar."""
+        if self.active:
+            self.out.write("\r\033[K")
+        print(message, flush=True)
+        if self.separate and self.out.isatty():
+            self.out.write(message + "\n")
+        if self.active and self.done:
+            self._draw(time.time())
+
+    def close(self):
+        if self.active and self.done:
+            self.out.write("\n")
+            self.out.flush()
+
+
 JIT_DUMP_KEY = "__sebs_jit_dump__"        # must match jit_trace.DUMP_KEY in the function
 
 
@@ -200,6 +264,9 @@ def main():
     ap.add_argument("--jit-dump", metavar="PATH",
                     help="jit mode: after the calls, write the function's JIT dump (final counters, "
                          "events, PYPYLOG) to PATH as JSON")
+    ap.add_argument("--max-failures", type=int, default=0,
+                    help="jit mode: stop and exit with an error once more than this many calls "
+                         "failed (default 0; -1 = never stop)")
     a = ap.parse_args()
 
     payload = json.load(open(a.input))
@@ -207,6 +274,7 @@ def main():
     run_id = uuid.uuid4().hex[:8]
     records = []
     dump_error = None
+    failures, failure_error = 0, None
 
     def add(rec, **extra):
         rec.update(benchmark=a.benchmark, mode=a.mode, run_id=run_id, **extra)
@@ -214,9 +282,14 @@ def main():
 
     if a.mode == "warm":
         add(invoke_when_up(url, payload, a.timeout), idx=-1, warmup=True)
+        bar = Progress("warm calls", a.n)
         for i in range(a.n):
-            add(invoke_when_up(url, payload, a.timeout), idx=i, warmup=False)
+            rec = invoke_when_up(url, payload, a.timeout)
+            add(rec, idx=i, warmup=False)
+            bar.step(rec["http_status"] == 200)
+        bar.close()
     elif a.mode == "cold":
+        bar = Progress("cold calls (redeploy each)", a.n)
         for i in range(a.n):
             t0 = time.time()
             force_cold(a.stack, a.gateway, a.function)
@@ -225,19 +298,31 @@ def main():
             rec = invoke_when_up(url, payload, a.timeout)
             rec["cold_total_s"] = rec["client_recv"] - t0       # deploy + ready + settle + first call
             add(rec, idx=i, warmup=False)
+            bar.step(rec["http_status"] == 200)
+        bar.close()
     elif a.mode == "jit":
         force_cold(a.stack, a.gateway, a.function, a.deploy_env)
         wait_ready(a.stack, a.gateway, a.function)
         time.sleep(a.settle)
+        bar = Progress("jit calls (%s)" % a.function, a.n)
         for i in range(a.n):
             rec = invoke_when_up(url, payload, a.timeout)
             if rec["http_status"] == 200 and rec["jit"] is None:
                 raise SystemExit("ERROR: the response has no 'jit' data: is SEBS_JIT_TRACE set "
                                  "(--deploy-env) and the image built with the current base_handler.py?")
             add(rec, idx=i, warmup=False, deploy_env=a.deploy_env)
-            if i % 50 == 0 or i == a.n - 1:
+            bar.step(rec["http_status"] == 200)
+            if (not bar.active or bar.separate) and (i % 50 == 0 or i == a.n - 1):   # for logs
                 print("  jit call %d/%d: %.2f ms" % (i + 1, a.n, (rec["function_time_s"] or 0) * 1e3))
-        if a.jit_dump:   # failures are reported after the records are written, not instead
+            if rec["http_status"] != 200:
+                failures += 1
+                bar.log("  WARNING: jit call %d/%d failed: %s" % (i + 1, a.n, rec["error"]))
+                if 0 <= a.max_failures < failures:
+                    failure_error = ("stopped at call %d/%d: %d failed call(s), --max-failures is %d; "
+                                     "last error: %s" % (i + 1, a.n, failures, a.max_failures, rec["error"]))
+                    break
+        bar.close()
+        if a.jit_dump and not failure_error:   # failures are reported after the records are written, not instead
             dump, err = fetch_jit_dump(url, a.timeout)
             if err:
                 dump_error = "JIT dump request failed: " + err
@@ -248,10 +333,13 @@ def main():
                 if dump.get("pypylog_error"):
                     print("WARNING: PYPYLOG not included in the dump: %s" % dump["pypylog_error"])
     else:  # burst
+        bar = Progress("burst calls (%d rounds of %d)" % (a.rounds, a.n), a.rounds * a.n)
         for rnd in range(a.rounds):
             with ThreadPoolExecutor(max_workers=a.n) as ex:
                 for i, rec in enumerate(ex.map(lambda _: invoke_when_up(url, payload, a.timeout), range(a.n))):
                     add(rec, idx=i, round=rnd, warmup=False)
+                    bar.step(rec["http_status"] == 200)
+        bar.close()
 
     if a.input_module:   # validate the first successful output with the benchmark's own checker
         spec = importlib.util.spec_from_file_location("bench_input", a.input_module)
@@ -283,6 +371,9 @@ def main():
     print("%d/%d calls OK, results appended to %s (run_id %s)" % (len(ok), len(records), a.out, run_id))
     if a.mode == "cold" and ok and not all(r["is_cold"] for r in ok):
         print("WARNING: some 'cold' calls were served by a warm container - redeploy did not replace it")
+    if failure_error:
+        dump_logs(a.gateway, a.function, lines=30)
+        raise SystemExit("ERROR: " + failure_error)
     if dump_error:
         dump_logs(a.gateway, a.function, lines=30)
         raise SystemExit("ERROR: " + dump_error)
